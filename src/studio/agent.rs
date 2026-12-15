@@ -908,7 +908,7 @@ pub(crate) fn run_ended_at() -> Option<Instant> {
 /// run has a process group of its own (see `send_with`), and the whole
 /// group is asked to end, then made to a moment later. On Windows its
 /// process tree is ended.
-fn end_run(child: &mut Child) {
+pub(crate) fn end_run(child: &mut Child) {
     RUN_ENDED.with(|at| at.set(Some(Instant::now())));
     let pid = child.id();
     #[cfg(unix)]

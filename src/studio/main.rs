@@ -8,6 +8,7 @@
 mod about;
 mod account;
 mod agent;
+mod agent_opencode;
 mod agent_setup;
 mod agent_log;
 mod agent_turn;
