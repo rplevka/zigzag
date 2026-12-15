@@ -2211,6 +2211,56 @@ impl Studio {
             ui,
             tr("Default is what the agent uses on its own. A change applies from the next message. Each agent keeps its own."),
         );
+        let mut opencode_editing = false;
+        if kind == AgentKind::OpenCode {
+            group(ui, "OpenCode", false);
+            let mut server = self.agent.opencode_server().unwrap_or("").to_string();
+            row(ui, tr("Server"), |ui, lid| {
+                let r = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut server)
+                            .hint_text(tr("This computer"))
+                            .desired_width(220.0),
+                    )
+                    .labelled_by(lid);
+                opencode_editing |= r.has_focus();
+                if r.changed() {
+                    self.agent.set_opencode_server(Some(server.clone()));
+                }
+            });
+            note(
+                ui,
+                tr("The OpenCode server ZigZag runs on. Leave empty to use the one on this computer."),
+            );
+            let mut password = self.agent.opencode_password().unwrap_or("").to_string();
+            row(ui, tr("Password"), |ui, lid| {
+                let r = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut password)
+                            .password(true)
+                            .desired_width(220.0),
+                    )
+                    .labelled_by(lid);
+                opencode_editing |= r.has_focus();
+                if r.changed() {
+                    self.agent.set_opencode_password(Some(password.clone()));
+                }
+            });
+            note(
+                ui,
+                tr("The server's password, if it has one. OPENCODE_PASSWORD on this computer works too."),
+            );
+            let cmd = format!(
+                "opencode mcp add zigzag --global --url http://127.0.0.1:{}/mcp",
+                prefs.agent_port
+            );
+            crate::mcp_chip::copy_block(ui, tr("Add ZigZag to OpenCode"), &cmd);
+            note(
+                ui,
+                tr("Run it where OpenCode's server runs. The server must be able to reach ZigZag, for example through an SSH tunnel."),
+            );
+        }
+        self.agent.opencode_editing = opencode_editing;
         row(ui, tr("Prompts"), |ui, _| {
             ui.checkbox(
                 &mut prefs.agent_prompts,

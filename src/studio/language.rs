@@ -1331,6 +1331,10 @@ mod fits {
             ("Settings › Machines", |s| s.open_settings(Section::Machines)),
             ("Settings › General", |s| s.open_settings(Section::General)),
             ("Settings › Agent", |s| s.open_settings(Section::Agent)),
+            ("Settings › Agent (OpenCode)", |s| {
+                s.agent.kind = crate::agent::AgentKind::OpenCode;
+                s.open_settings(Section::Agent);
+            }),
             ("Settings › Account", |s| s.open_settings(Section::Account)),
         ]
     }
@@ -1463,6 +1467,26 @@ mod fits {
         }
         i18n::set_thread_language(None);
         found
+    }
+
+    #[test]
+    fn opencode_settings_show_server_password_and_mcp_command() {
+        use egui_kittest::kittest::Queryable;
+        let (_, show) = scenes()
+            .into_iter()
+            .find(|(name, _)| *name == "Settings › Agent (OpenCode)")
+            .expect("the screen");
+        let mut s = Studio::with_file(None, None);
+        s.agent.config = None;
+        show(&mut s);
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 900.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
+        h.run_steps(4);
+        h.get_by_label("Server");
+        h.get_by_label("Password");
+        h.get_by_label("Add ZigZag to OpenCode");
+        h.get_by_label_contains("opencode mcp add zigzag --global");
     }
 
     /// It sees text cut off by what holds it, and text drawn over text.
