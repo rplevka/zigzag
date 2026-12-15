@@ -1298,6 +1298,7 @@ impl Studio {
     /// the chosen one's settings beside them, Done at the foot.
     pub(crate) fn settings_window(&mut self, ctx: &egui::Context) {
         if !self.settings_ui.open {
+            self.agent.opencode_editing = false;
             return;
         }
         let mut done = false;
@@ -1400,8 +1401,12 @@ impl Studio {
                 });
             },
         );
+        if self.settings_ui.section != Section::Agent {
+            self.agent.opencode_editing = false;
+        }
         if done || (modal.should_close() && !renaming) {
             self.settings_ui.open = false;
+            self.agent.opencode_editing = false;
         }
     }
 

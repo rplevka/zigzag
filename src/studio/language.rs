@@ -1487,6 +1487,12 @@ mod fits {
         h.get_by_label("Password");
         h.get_by_label("Add ZigZag to OpenCode");
         h.get_by_label_contains("opencode mcp add zigzag --global");
+        // Leaving Settings (or its Agent section) while a field had focus
+        // mustn't leave the model lookup paused for good.
+        h.state_mut().agent.opencode_editing = true;
+        h.state_mut().settings_ui.open = false;
+        h.run_steps(2);
+        assert!(!h.state().agent.opencode_editing);
     }
 
     /// It sees text cut off by what holds it, and text drawn over text.
