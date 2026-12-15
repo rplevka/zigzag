@@ -1943,12 +1943,8 @@ msgid "level"
 msgstr "レベル"
 
 #: src/studio/slash.rs
-msgid "Switch between Codex and Claude Code (a new chat)"
-msgstr "Codex と Claude Code を切り替え（新しいチャット）"
-
-#: src/studio/slash.rs
-msgid "codex or claude"
-msgstr "codex または claude"
+msgid "Switch the agent (a new chat)"
+msgstr "エージェントを切り替え（新しいチャット）"
 
 #: src/studio/slash.rs
 msgid "Start a new chat: the agent forgets this one"
@@ -2129,6 +2125,10 @@ msgstr "次に、ターミナルで `claude` を一度実行してサインイ�
 #: src/studio/agent.rs
 msgid "Then run `agy` once in Terminal to sign in with your Google account."
 msgstr "次に、ターミナルで `agy` を一度実行して Google アカウントでサインインしてください。"
+
+#: src/studio/agent.rs
+msgid "Then run `opencode auth login` where its server runs, or choose a model in its own app."
+msgstr "次に、サーバーが動いている場所で `opencode auth login` を実行するか、OpenCode のアプリでモデルを選びます。"
 
 #: src/studio/agent.rs
 msgid "Recommended (PowerShell)"
@@ -3901,7 +3901,7 @@ msgstr "作業中"
 msgid "Out of time: stopped after {n} minutes. Its changes are kept, but the last one may be unfinished. Ask it to carry on, or undo them."
 msgstr "時間切れのため、{n}分で停止しました。変更は保持されていますが、最後の変更は途中の可能性があります。続けるよう頼むか、取り消してください。"
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "Stopped."
 msgstr "停止しました。"
 
@@ -3921,23 +3921,27 @@ msgstr "エージェントはスタジオの MCP サーバーを通じて動作�
 msgid "isn't running"
 msgstr "実行されていません"
 
-#: src/studio/agent.rs
-msgid "That prompt is too long to give Antigravity on Windows. Shorten it, or use another agent."
-msgstr "このプロンプトは Windows の Antigravity に渡すには長すぎます。短くするか、別のエージェントを使ってください。"
-
 #: src/studio/agent.rs src/studio/agent_setup.rs
 msgid "Couldn't start {agent}: {error}"
 msgstr "{agent} を開始できませんでした：{error}"
 
 #: src/studio/agent.rs
-msgid "{agent} stopped (exit code {code})."
-msgstr "{agent} が停止しました（終了コード {code}）。"
+msgid "That prompt is too long to give Antigravity on Windows. Shorten it, or use another agent."
+msgstr "このプロンプトは Windows の Antigravity に渡すには長すぎます。短くするか、別のエージェントを使ってください。"
+
+#: src/studio/agent.rs
+msgid "OpenCode didn't answer in time."
+msgstr "OpenCode が時間内に応答しませんでした。"
 
 #: src/studio/agent.rs
 msgid "{agent} can't pick up the earlier session (it's no longer there). Send your message again to go on in a new one; it won't remember what was said before."
 msgstr "{agent} は以前のセッションを再開できません（セッションがもう存在しません）。メッセージをもう一度送ると新しいセッションで続けます。それまでの会話は覚えていません。"
 
 #: src/studio/agent.rs
+msgid "{agent} stopped (exit code {code})."
+msgstr "{agent} が停止しました（終了コード {code}）。"
+
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "Stopped: {why}"
 msgstr "停止しました：{why}"
 
@@ -3949,7 +3953,7 @@ msgstr "{server} {tool} が失敗しました。"
 msgid "Codex cancelled the edit: it wanted approval for ZigZag's tools, which it can't ask for when run from here. Updating Codex (`npm i -g @openai/codex`) should fix it."
 msgstr "Codex が編集をキャンセルしました：ZigZag のツールの承認が必要でしたが、ここから実行したときは承認を求められません。Codex をアップデート（`npm i -g @openai/codex`）すると直るはずです。"
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "{tool} failed."
 msgstr "{tool} が失敗しました。"
 
@@ -9369,6 +9373,34 @@ msgid "Default is what the agent uses on its own. A change applies from the next
 msgstr "デフォルトはエージェント自身の設定です。変更は次のメッセージから適用されます。エージェントごとに保持されます。"
 
 #: src/studio/settings.rs
+msgid "Server"
+msgstr "サーバー"
+
+#: src/studio/settings.rs
+msgid "This computer"
+msgstr "このコンピューター"
+
+#: src/studio/settings.rs
+msgid "The OpenCode server ZigZag runs on. Leave empty to use the one on this computer."
+msgstr "ZigZag が使う OpenCode サーバー。空欄ならこのコンピューターのものを使います。"
+
+#: src/studio/settings.rs
+msgid "Password"
+msgstr "パスワード"
+
+#: src/studio/settings.rs
+msgid "The server's password, if it has one. OPENCODE_PASSWORD on this computer works too."
+msgstr "サーバーのパスワード（ある場合）。このコンピューターの OPENCODE_PASSWORD も使えます。"
+
+#: src/studio/settings.rs
+msgid "Add ZigZag to OpenCode"
+msgstr "OpenCode に ZigZag を追加"
+
+#: src/studio/settings.rs
+msgid "Run it where OpenCode's server runs. The server must be able to reach ZigZag, for example through an SSH tunnel."
+msgstr "OpenCode サーバーが動いている場所で実行します。サーバーから ZigZag に届く必要があります（SSH トンネルなど）。"
+
+#: src/studio/settings.rs
 msgid "Prompts"
 msgstr "プロンプト"
 
@@ -10386,8 +10418,8 @@ msgid "Already talking to {agent}."
 msgstr "すでに {agent} と話しています。"
 
 #: src/studio/slash.rs
-msgid "Type /agent codex, /agent claude or /agent antigravity."
-msgstr "/agent codex、/agent claude、または /agent antigravity と入力してください。"
+msgid "Type /agent and an agent's name."
+msgstr "/agent とエージェント名を入力してください。"
 
 #: src/studio/slash.rs
 msgid "{n} earlier chat about this design: type /history and pick one, or use the clock above."

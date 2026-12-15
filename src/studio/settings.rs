@@ -2213,7 +2213,7 @@ impl Studio {
         );
         let mut opencode_editing = false;
         if kind == AgentKind::OpenCode {
-            group(ui, "OpenCode", false);
+            group(ui, AgentKind::OpenCode.name(), false);
             let mut server = self.agent.opencode_server().unwrap_or("").to_string();
             row(ui, tr("Server"), |ui, lid| {
                 let r = ui

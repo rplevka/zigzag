@@ -1954,12 +1954,8 @@ msgid "level"
 msgstr "niveau"
 
 #: src/studio/slash.rs
-msgid "Switch between Codex and Claude Code (a new chat)"
-msgstr "Wissel tussen Codex en Claude Code (een nieuwe chat)"
-
-#: src/studio/slash.rs
-msgid "codex or claude"
-msgstr "codex of claude"
+msgid "Switch the agent (a new chat)"
+msgstr "Wissel van agent (nieuwe chat)"
 
 #: src/studio/slash.rs
 msgid "Start a new chat: the agent forgets this one"
@@ -2140,6 +2136,10 @@ msgstr "Voer daarna eenmaal `claude` uit in Terminal om in te loggen."
 #: src/studio/agent.rs
 msgid "Then run `agy` once in Terminal to sign in with your Google account."
 msgstr "Voer daarna eenmaal `agy` uit in Terminal om in te loggen met je Google-account."
+
+#: src/studio/agent.rs
+msgid "Then run `opencode auth login` where its server runs, or choose a model in its own app."
+msgstr "Voer daarna `opencode auth login` uit waar zijn server draait, of kies een model in zijn eigen app."
 
 #: src/studio/agent.rs
 msgid "Recommended (PowerShell)"
@@ -3951,7 +3951,7 @@ msgstr "Werkt"
 msgid "Out of time: stopped after {n} minutes. Its changes are kept, but the last one may be unfinished. Ask it to carry on, or undo them."
 msgstr "Tijd is om: gestopt na {n} minuten. De wijzigingen blijven bewaard, maar de laatste is misschien niet af. Vraag om door te gaan, of maak ze ongedaan."
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "Stopped."
 msgstr "Gestopt."
 
@@ -3971,23 +3971,27 @@ msgstr "De agent werkt via de MCP-server van de studio, die {why}."
 msgid "isn't running"
 msgstr "niet draait"
 
-#: src/studio/agent.rs
-msgid "That prompt is too long to give Antigravity on Windows. Shorten it, or use another agent."
-msgstr "Die prompt is te lang voor Antigravity op Windows. Maak hem korter, of gebruik een andere agent."
-
 #: src/studio/agent.rs src/studio/agent_setup.rs
 msgid "Couldn't start {agent}: {error}"
 msgstr "Kan {agent} niet starten: {error}"
 
 #: src/studio/agent.rs
-msgid "{agent} stopped (exit code {code})."
-msgstr "{agent} is gestopt (afsluitcode {code})."
+msgid "That prompt is too long to give Antigravity on Windows. Shorten it, or use another agent."
+msgstr "Die prompt is te lang voor Antigravity op Windows. Maak hem korter, of gebruik een andere agent."
+
+#: src/studio/agent.rs
+msgid "OpenCode didn't answer in time."
+msgstr "OpenCode antwoordde niet op tijd."
 
 #: src/studio/agent.rs
 msgid "{agent} can't pick up the earlier session (it's no longer there). Send your message again to go on in a new one; it won't remember what was said before."
 msgstr "{agent} kan de eerdere sessie niet oppakken (die bestaat niet meer). Stuur je bericht opnieuw om verder te gaan in een nieuwe; eerder gezegde dingen worden niet onthouden."
 
 #: src/studio/agent.rs
+msgid "{agent} stopped (exit code {code})."
+msgstr "{agent} is gestopt (afsluitcode {code})."
+
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "Stopped: {why}"
 msgstr "Gestopt: {why}"
 
@@ -3999,7 +4003,7 @@ msgstr "{server} {tool} mislukt."
 msgid "Codex cancelled the edit: it wanted approval for ZigZag's tools, which it can't ask for when run from here. Updating Codex (`npm i -g @openai/codex`) should fix it."
 msgstr "Codex heeft de bewerking geannuleerd: het wilde toestemming voor de gereedschappen van ZigZag, en daar kan het niet om vragen als het hiervandaan draait. Codex bijwerken (`npm i -g @openai/codex`) zou dit moeten oplossen."
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "{tool} failed."
 msgstr "{tool} mislukt."
 
@@ -6494,7 +6498,7 @@ msgstr "Waar de draad niet onzichtbaar van het ene deel van een object naar het 
 
 #: src/studio/dock.rs
 msgid "Preview on"
-msgstr "Voorvertoning op"
+msgstr "Voorvertoning"
 
 #: src/studio/dock.rs
 msgid "Your hat's color, for the preview (saved with the design; doesn't change the stitches)"
@@ -9490,6 +9494,34 @@ msgid "Default is what the agent uses on its own. A change applies from the next
 msgstr "Standaard is wat de agent zelf gebruikt. Een wijziging geldt vanaf het volgende bericht. Elke agent houdt zijn eigen instelling."
 
 #: src/studio/settings.rs
+msgid "Server"
+msgstr "Server"
+
+#: src/studio/settings.rs
+msgid "This computer"
+msgstr "Deze computer"
+
+#: src/studio/settings.rs
+msgid "The OpenCode server ZigZag runs on. Leave empty to use the one on this computer."
+msgstr "De OpenCode-server waarop ZigZag draait. Laat leeg voor die op deze computer."
+
+#: src/studio/settings.rs
+msgid "Password"
+msgstr "Wachtwoord"
+
+#: src/studio/settings.rs
+msgid "The server's password, if it has one. OPENCODE_PASSWORD on this computer works too."
+msgstr "Het wachtwoord van de server, als die er een heeft. OPENCODE_PASSWORD op deze computer werkt ook."
+
+#: src/studio/settings.rs
+msgid "Add ZigZag to OpenCode"
+msgstr "ZigZag aan OpenCode toevoegen"
+
+#: src/studio/settings.rs
+msgid "Run it where OpenCode's server runs. The server must be able to reach ZigZag, for example through an SSH tunnel."
+msgstr "Voer dit uit waar de server van OpenCode draait. De server moet ZigZag kunnen bereiken, bijvoorbeeld via een SSH-tunnel."
+
+#: src/studio/settings.rs
 msgid "Prompts"
 msgstr "Prompts"
 
@@ -10511,8 +10543,8 @@ msgid "Already talking to {agent}."
 msgstr "Je praat al met {agent}."
 
 #: src/studio/slash.rs
-msgid "Type /agent codex, /agent claude or /agent antigravity."
-msgstr "Typ /agent codex, /agent claude of /agent antigravity."
+msgid "Type /agent and an agent's name."
+msgstr "Typ /agent en de naam van een agent."
 
 #: src/studio/slash.rs
 msgid "{n} earlier chat about this design: type /history and pick one, or use the clock above."

@@ -11,6 +11,26 @@ the address, the commands to connect Claude Code and Claude Desktop (with Copy
 buttons), the clients that have connected, the recent tool calls (failed ones in red,
 with the error on hover) and the tools on offer.
 
+**OpenCode** (2.2 or newer):
+```sh
+curl -fsSL https://opencode.ai/v2/install | bash   # or: brew install anomalyco/tap/opencode-v2
+```
+In ZigZag, Settings › Agent › Runs: OpenCode. Set **Server** to empty for the
+OpenCode service on this computer, or `http://host:port` (with **Password** if
+the server was started with `OPENCODE_PASSWORD`) for a self-hosted one. On the
+machine where OpenCode's server runs, add ZigZag to it (globally, so every
+project sees it):
+```sh
+opencode mcp add zigzag --global --url http://127.0.0.1:7878/mcp
+```
+A server on another computer must be able to reach ZigZag's MCP endpoint: an
+SSH reverse tunnel from that server to this computer (for example
+`ssh -R 7878:127.0.0.1:7878 user@this-computer`) lets it use the same loopback
+URL. Choose the model with `/model provider/model`, for example
+`opencode-go/deepseek-v4.1-flash`; `opencode models` on the server lists what it
+offers. ZigZag creates a session that allows only its own `zigzag` tools, so the
+agent has the design tools and no shell or file access.
+
 **Claude Code:**
 ```sh
 claude mcp add --transport http zigzag http://127.0.0.1:7878/mcp

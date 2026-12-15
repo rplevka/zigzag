@@ -1943,12 +1943,8 @@ msgid "level"
 msgstr "级别"
 
 #: src/studio/slash.rs
-msgid "Switch between Codex and Claude Code (a new chat)"
-msgstr "在 Codex 和 Claude Code 之间切换（新对话）"
-
-#: src/studio/slash.rs
-msgid "codex or claude"
-msgstr "codex 或 claude"
+msgid "Switch the agent (a new chat)"
+msgstr "切换智能体（新对话）"
 
 #: src/studio/slash.rs
 msgid "Start a new chat: the agent forgets this one"
@@ -2129,6 +2125,10 @@ msgstr "然后在“终端”中运行一次 `claude` 进行登录。"
 #: src/studio/agent.rs
 msgid "Then run `agy` once in Terminal to sign in with your Google account."
 msgstr "然后在“终端”中运行一次 `agy`，用你的 Google 账户登录。"
+
+#: src/studio/agent.rs
+msgid "Then run `opencode auth login` where its server runs, or choose a model in its own app."
+msgstr "然后在 OpenCode 服务器运行处执行 `opencode auth login`，或在其应用中选一个模型。"
 
 #: src/studio/agent.rs
 msgid "Recommended (PowerShell)"
@@ -3901,7 +3901,7 @@ msgstr "正在工作"
 msgid "Out of time: stopped after {n} minutes. Its changes are kept, but the last one may be unfinished. Ask it to carry on, or undo them."
 msgstr "时间到：已在 {n} 分钟后停止。更改已保留，但最后一项可能尚未完成。可以让它继续，或撤销更改。"
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "Stopped."
 msgstr "已停止。"
 
@@ -3921,23 +3921,27 @@ msgstr "智能体通过工作室的 MCP 服务器工作，该服务器{why}。"
 msgid "isn't running"
 msgstr "未运行"
 
-#: src/studio/agent.rs
-msgid "That prompt is too long to give Antigravity on Windows. Shorten it, or use another agent."
-msgstr "该提示太长，无法在 Windows 上交给 Antigravity。请缩短，或使用其他智能体。"
-
 #: src/studio/agent.rs src/studio/agent_setup.rs
 msgid "Couldn't start {agent}: {error}"
 msgstr "无法启动 {agent}：{error}"
 
 #: src/studio/agent.rs
-msgid "{agent} stopped (exit code {code})."
-msgstr "{agent} 已停止（退出代码 {code}）。"
+msgid "That prompt is too long to give Antigravity on Windows. Shorten it, or use another agent."
+msgstr "该提示太长，无法在 Windows 上交给 Antigravity。请缩短，或使用其他智能体。"
+
+#: src/studio/agent.rs
+msgid "OpenCode didn't answer in time."
+msgstr "OpenCode 没有及时响应。"
 
 #: src/studio/agent.rs
 msgid "{agent} can't pick up the earlier session (it's no longer there). Send your message again to go on in a new one; it won't remember what was said before."
 msgstr "{agent} 无法接续早先的会话（它已不存在）。再次发送你的消息，即可在新会话中继续；它不会记得之前说过的内容。"
 
 #: src/studio/agent.rs
+msgid "{agent} stopped (exit code {code})."
+msgstr "{agent} 已停止（退出代码 {code}）。"
+
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "Stopped: {why}"
 msgstr "已停止：{why}"
 
@@ -3949,7 +3953,7 @@ msgstr "{server} {tool} 失败。"
 msgid "Codex cancelled the edit: it wanted approval for ZigZag's tools, which it can't ask for when run from here. Updating Codex (`npm i -g @openai/codex`) should fix it."
 msgstr "Codex 取消了编辑：它需要 ZigZag 工具的批准，但从这里运行时无法请求。更新 Codex（`npm i -g @openai/codex`）应能解决。"
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "{tool} failed."
 msgstr "{tool} 失败。"
 
@@ -9369,6 +9373,34 @@ msgid "Default is what the agent uses on its own. A change applies from the next
 msgstr "“默认”是智能体自己的设定。更改从下一条消息开始生效。每个智能体各自保留设定。"
 
 #: src/studio/settings.rs
+msgid "Server"
+msgstr "服务器"
+
+#: src/studio/settings.rs
+msgid "This computer"
+msgstr "这台电脑"
+
+#: src/studio/settings.rs
+msgid "The OpenCode server ZigZag runs on. Leave empty to use the one on this computer."
+msgstr "运行 ZigZag 的 OpenCode 服务器。留空则使用这台电脑上的服务器。"
+
+#: src/studio/settings.rs
+msgid "Password"
+msgstr "密码"
+
+#: src/studio/settings.rs
+msgid "The server's password, if it has one. OPENCODE_PASSWORD on this computer works too."
+msgstr "服务器的密码（如果有）。这台电脑上的 OPENCODE_PASSWORD 也可用。"
+
+#: src/studio/settings.rs
+msgid "Add ZigZag to OpenCode"
+msgstr "将 ZigZag 添加到 OpenCode"
+
+#: src/studio/settings.rs
+msgid "Run it where OpenCode's server runs. The server must be able to reach ZigZag, for example through an SSH tunnel."
+msgstr "在 OpenCode 服务器运行处执行。服务器必须能访问 ZigZag，例如通过 SSH 隧道。"
+
+#: src/studio/settings.rs
 msgid "Prompts"
 msgstr "提示"
 
@@ -10386,8 +10418,8 @@ msgid "Already talking to {agent}."
 msgstr "已经在与 {agent} 对话。"
 
 #: src/studio/slash.rs
-msgid "Type /agent codex, /agent claude or /agent antigravity."
-msgstr "输入 /agent codex、/agent claude 或 /agent antigravity。"
+msgid "Type /agent and an agent's name."
+msgstr "输入 /agent 和智能体名称。"
 
 #: src/studio/slash.rs
 msgid "{n} earlier chat about this design: type /history and pick one, or use the clock above."

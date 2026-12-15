@@ -1943,12 +1943,8 @@ msgid "level"
 msgstr "수준"
 
 #: src/studio/slash.rs
-msgid "Switch between Codex and Claude Code (a new chat)"
-msgstr "Codex와 Claude Code 간 전환(새 채팅)"
-
-#: src/studio/slash.rs
-msgid "codex or claude"
-msgstr "codex 또는 claude"
+msgid "Switch the agent (a new chat)"
+msgstr "에이전트 전환(새 채팅)"
 
 #: src/studio/slash.rs
 msgid "Start a new chat: the agent forgets this one"
@@ -2129,6 +2125,10 @@ msgstr "그런 다음 터미널에서 `claude`를 한 번 실행하여 로그인
 #: src/studio/agent.rs
 msgid "Then run `agy` once in Terminal to sign in with your Google account."
 msgstr "그런 다음 터미널에서 `agy`를 한 번 실행하여 Google 계정으로 로그인하십시오."
+
+#: src/studio/agent.rs
+msgid "Then run `opencode auth login` where its server runs, or choose a model in its own app."
+msgstr "그다음 서버가 실행 중인 곳에서 `opencode auth login`을 실행하거나 OpenCode 앱에서 모델을 선택하십시오."
 
 #: src/studio/agent.rs
 msgid "Recommended (PowerShell)"
@@ -3901,7 +3901,7 @@ msgstr "작업 중"
 msgid "Out of time: stopped after {n} minutes. Its changes are kept, but the last one may be unfinished. Ask it to carry on, or undo them."
 msgstr "시간이 다 되어 {n}분 후에 중지했습니다. 변경 사항은 유지되지만 마지막 변경은 끝나지 않았을 수 있습니다. 계속해 달라고 하거나 실행 취소하세요."
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "Stopped."
 msgstr "중지되었습니다."
 
@@ -3921,23 +3921,27 @@ msgstr "에이전트는 스튜디오의 MCP 서버를 통해 작동하는데, �
 msgid "isn't running"
 msgstr "실행되고 있지 않습니다"
 
-#: src/studio/agent.rs
-msgid "That prompt is too long to give Antigravity on Windows. Shorten it, or use another agent."
-msgstr "Windows에서 Antigravity에 전달하기에는 프롬프트가 너무 깁니다. 줄이거나 다른 에이전트를 사용하십시오."
-
 #: src/studio/agent.rs src/studio/agent_setup.rs
 msgid "Couldn't start {agent}: {error}"
 msgstr "{agent} 시작 불가: {error}"
 
 #: src/studio/agent.rs
-msgid "{agent} stopped (exit code {code})."
-msgstr "{agent} 중지됨(종료 코드 {code})."
+msgid "That prompt is too long to give Antigravity on Windows. Shorten it, or use another agent."
+msgstr "Windows에서 Antigravity에 전달하기에는 프롬프트가 너무 깁니다. 줄이거나 다른 에이전트를 사용하십시오."
+
+#: src/studio/agent.rs
+msgid "OpenCode didn't answer in time."
+msgstr "OpenCode가 제시간에 응답하지 않았습니다."
 
 #: src/studio/agent.rs
 msgid "{agent} can't pick up the earlier session (it's no longer there). Send your message again to go on in a new one; it won't remember what was said before."
 msgstr "{agent}에서 이전 세션을 이어갈 수 없습니다(세션이 더 이상 없음). 메시지를 다시 보내면 새 세션에서 계속되지만, 앞서 나눈 대화는 기억하지 못합니다."
 
 #: src/studio/agent.rs
+msgid "{agent} stopped (exit code {code})."
+msgstr "{agent} 중지됨(종료 코드 {code})."
+
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "Stopped: {why}"
 msgstr "중지됨: {why}"
 
@@ -3949,7 +3953,7 @@ msgstr "{server} {tool} 실패."
 msgid "Codex cancelled the edit: it wanted approval for ZigZag's tools, which it can't ask for when run from here. Updating Codex (`npm i -g @openai/codex`) should fix it."
 msgstr "Codex가 편집을 취소했습니다. ZigZag 도구에 대한 승인이 필요했지만 여기서 실행될 때는 승인을 요청할 수 없습니다. Codex를 업데이트하면(`npm i -g @openai/codex`) 해결됩니다."
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/agent_opencode.rs
 msgid "{tool} failed."
 msgstr "{tool} 실패."
 
@@ -9369,6 +9373,34 @@ msgid "Default is what the agent uses on its own. A change applies from the next
 msgstr "기본값은 에이전트가 스스로 사용하는 값입니다. 변경 사항은 다음 메시지부터 적용되며, 에이전트마다 따로 유지됩니다."
 
 #: src/studio/settings.rs
+msgid "Server"
+msgstr "서버"
+
+#: src/studio/settings.rs
+msgid "This computer"
+msgstr "이 컴퓨터"
+
+#: src/studio/settings.rs
+msgid "The OpenCode server ZigZag runs on. Leave empty to use the one on this computer."
+msgstr "ZigZag가 사용하는 OpenCode 서버입니다. 비워 두면 이 컴퓨터의 서버를 사용합니다."
+
+#: src/studio/settings.rs
+msgid "Password"
+msgstr "비밀번호"
+
+#: src/studio/settings.rs
+msgid "The server's password, if it has one. OPENCODE_PASSWORD on this computer works too."
+msgstr "서버 비밀번호(있는 경우). 이 컴퓨터의 OPENCODE_PASSWORD도 사용할 수 있습니다."
+
+#: src/studio/settings.rs
+msgid "Add ZigZag to OpenCode"
+msgstr "OpenCode에 ZigZag 추가"
+
+#: src/studio/settings.rs
+msgid "Run it where OpenCode's server runs. The server must be able to reach ZigZag, for example through an SSH tunnel."
+msgstr "OpenCode 서버가 실행 중인 곳에서 실행하십시오. 서버가 ZigZag에 연결할 수 있어야 합니다(예: SSH 터널)."
+
+#: src/studio/settings.rs
 msgid "Prompts"
 msgstr "프롬프트"
 
@@ -10386,8 +10418,8 @@ msgid "Already talking to {agent}."
 msgstr "이미 대화 중: {agent}."
 
 #: src/studio/slash.rs
-msgid "Type /agent codex, /agent claude or /agent antigravity."
-msgstr "/agent codex, /agent claude 또는 /agent antigravity를 입력하십시오."
+msgid "Type /agent and an agent's name."
+msgstr "/agent와 에이전트 이름을 입력하십시오."
 
 #: src/studio/slash.rs
 msgid "{n} earlier chat about this design: type /history and pick one, or use the clock above."
