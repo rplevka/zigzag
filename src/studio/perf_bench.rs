@@ -985,7 +985,7 @@ fn sending_a_prompt() {
     h.state_mut().dock.reveal(crate::dock::PanelId::Agent);
     h.state_mut().agent.config = None;
     h.state_mut().agent.kind = crate::agent::AgentKind::Codex;
-    h.state_mut().agent.found = [None, None, None];
+    h.state_mut().agent.found = std::array::from_fn(|_| None);
     h.run_steps(5);
     for round in 0..4 {
         h.state_mut().agent.prompt = format!("make it greener {round}");

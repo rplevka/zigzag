@@ -230,7 +230,7 @@ mod tests {
         ] {
             let mut h = studio();
             let s = h.state_mut();
-            s.agent.found = [(); 3].map(|_| Some(Some("/usr/local/bin/agent".into())));
+            s.agent.found = std::array::from_fn(|_| Some(Some("/usr/local/bin/agent".into())));
             s.agent.on_setup = setup;
             s.dock.move_panel(PanelId::Agent, place, None);
             s.dock.reveal(PanelId::Agent);

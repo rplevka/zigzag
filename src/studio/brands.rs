@@ -10,6 +10,7 @@ pub enum Brand {
     OpenAi,
     Anthropic,
     Google,
+    OpenCode,
 }
 
 impl Brand {
@@ -18,6 +19,7 @@ impl Brand {
             Brand::OpenAi => include_str!("brands/openai.svg"),
             Brand::Anthropic => include_str!("brands/anthropic.svg"),
             Brand::Google => include_str!("brands/google.svg"),
+            Brand::OpenCode => include_str!("brands/opencode.svg"),
         }
     }
 }
@@ -86,7 +88,7 @@ mod tests {
 
     #[test]
     fn every_mark_draws() {
-        for b in [Brand::OpenAi, Brand::Anthropic, Brand::Google] {
+        for b in [Brand::OpenAi, Brand::Anthropic, Brand::Google, Brand::OpenCode] {
             let img = rasterize(b.svg()).expect("parses");
             let inked = img.pixels.iter().filter(|p| p.a() > 128).count();
             assert!(inked > 400, "{b:?}: {inked} pixels");

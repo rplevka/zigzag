@@ -15274,7 +15274,7 @@ mod tests {
                 crate::mcp::start(0, crate::tools::tool_specs(), String::new(), || {}).unwrap(),
             );
             s.agent.kind = AgentKind::Claude;
-            s.agent.found = [Some(Some(fake.clone())), Some(Some(fake.clone())), Some(Some(fake.clone()))];
+            s.agent.found = std::array::from_fn(|_| Some(Some(fake.clone())));
             s.agent.prompt = "half a thought".into();
             s.set_selection(&[]);
             // A note pinned on the canvas, not yet sent.

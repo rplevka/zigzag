@@ -230,7 +230,10 @@ impl Setup {
         path: Option<String>,
         ctx: &egui::Context,
     ) {
-        if self.busy() || crate::teach::rehearse::stops_at("an agent's sign-in") {
+        if kind == AgentKind::OpenCode
+            || self.busy()
+            || crate::teach::rehearse::stops_at("an agent's sign-in")
+        {
             return;
         }
         let started = if kind == AgentKind::Antigravity && cfg!(windows) {
@@ -251,7 +254,7 @@ impl Setup {
                 AgentKind::Claude => {
                     cmd.args(["auth", "login"]);
                 }
-                AgentKind::Antigravity => {}
+                AgentKind::Antigravity | AgentKind::OpenCode => {}
             };
             start(cmd, kind, true, ctx)
         };
@@ -431,6 +434,9 @@ impl Setup {
         path: Option<String>,
         ctx: &egui::Context,
     ) -> bool {
+        if kind == AgentKind::OpenCode {
+            return false;
+        }
         let i = kind.index();
         if let Some(rx) = &self.asking[i]
             && let Ok(answer) = rx.try_recv()
@@ -473,15 +479,21 @@ fn installer(kind: AgentKind) -> Command {
             AgentKind::Codex => "https://chatgpt.com/codex/install.ps1",
             AgentKind::Claude => "https://claude.ai/install.ps1",
             AgentKind::Antigravity => "https://antigravity.google/cli/install.ps1",
+            AgentKind::OpenCode => "npm install -g @opencode/cli",
         };
         let mut c = Command::new("powershell.exe");
+        let command = if kind == AgentKind::OpenCode {
+            url.to_string()
+        } else {
+            format!("irm {url} | iex")
+        };
         c.args([
             "-NoProfile",
             "-NonInteractive",
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            &format!("irm {url} | iex"),
+            &command,
         ]);
         c
     } else {
@@ -489,6 +501,7 @@ fn installer(kind: AgentKind) -> Command {
             AgentKind::Codex => ("https://chatgpt.com/codex/install.sh", "sh"),
             AgentKind::Claude => ("https://claude.ai/install.sh", "bash"),
             AgentKind::Antigravity => ("https://antigravity.google/cli/install.sh", "bash"),
+            AgentKind::OpenCode => ("https://opencode.ai/v2/install", "bash"),
         };
         let mut c = Command::new("/bin/sh");
         // (Downloaded whole first: in a pipe, a download that fails would
@@ -912,6 +925,7 @@ fn signed_in(kind: AgentKind, program: &PathBuf, path: Option<&str>) -> Option<b
         AgentKind::Codex => cmd.args(["login", "status"]),
         AgentKind::Claude => cmd.args(["auth", "status", "--json"]),
         AgentKind::Antigravity => cmd.arg("models"),
+        AgentKind::OpenCode => return Some(true),
     };
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -957,6 +971,7 @@ pub fn status_says(kind: AgentKind, ok: bool, text: &str) -> Option<bool> {
                 None
             }
         }
+        AgentKind::OpenCode => Some(true),
     }
 }
 
@@ -1026,6 +1041,18 @@ mod tests {
             status_says(AgentKind::Claude, false, "error: unknown option '--json'"),
             None
         );
+    }
+
+    #[test]
+    fn opencode_has_no_sign_in_page() {
+        assert_eq!(status_says(AgentKind::OpenCode, false, ""), Some(true));
+        let mut s = Setup::default();
+        assert!(!s.needs_sign_in(
+            AgentKind::OpenCode,
+            Path::new("opencode"),
+            None,
+            &egui::Context::default()
+        ));
     }
 
     #[test]

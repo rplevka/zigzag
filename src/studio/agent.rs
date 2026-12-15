@@ -53,13 +53,20 @@ pub enum AgentKind {
     Codex,
     /// Google's Antigravity CLI (`agy`).
     Antigravity,
+    /// OpenCode, run against its server (`opencode`).
+    OpenCode,
 }
 
 impl AgentKind {
     /// Every one, in menu order.
-    pub const ALL: [AgentKind; 3] = [AgentKind::Codex, AgentKind::Claude, AgentKind::Antigravity];
+    pub const ALL: [AgentKind; 4] = [
+        AgentKind::Codex,
+        AgentKind::Claude,
+        AgentKind::Antigravity,
+        AgentKind::OpenCode,
+    ];
     /// How many there are (the size of the arrays kept for each).
-    pub const COUNT: usize = 3;
+    pub const COUNT: usize = 4;
 
     pub(crate) fn index(self) -> usize {
         self as usize
@@ -171,6 +178,33 @@ impl AgentKind {
                 )],
                 "Then run `agy` once in a terminal to sign in with your Google account.",
             ),
+            (Os::Mac, AgentKind::OpenCode) => (
+                &[
+                    (
+                        "Recommended",
+                        "curl -fsSL https://opencode.ai/v2/install | bash",
+                    ),
+                    (
+                        "Or with Homebrew",
+                        "brew install anomalyco/tap/opencode-v2",
+                    ),
+                ],
+                OPENCODE_SIGN_IN,
+            ),
+            (Os::Linux, AgentKind::OpenCode) => (
+                &[
+                    (
+                        "Recommended",
+                        "curl -fsSL https://opencode.ai/v2/install | bash",
+                    ),
+                    ("Or with npm", "npm install -g @opencode/cli"),
+                ],
+                OPENCODE_SIGN_IN,
+            ),
+            (Os::Windows, AgentKind::OpenCode) => (
+                &[("Recommended (PowerShell)", "npm install -g @opencode/cli")],
+                OPENCODE_SIGN_IN,
+            ),
         }
     }
 
@@ -196,6 +230,7 @@ impl AgentKind {
             AgentKind::Claude => "Claude Code",
             AgentKind::Codex => "Codex",
             AgentKind::Antigravity => "Antigravity",
+            AgentKind::OpenCode => "OpenCode",
         }
     }
     /// Its maker's mark, for the panel's setup.
@@ -204,6 +239,7 @@ impl AgentKind {
             AgentKind::Claude => crate::brands::Brand::Anthropic,
             AgentKind::Codex => crate::brands::Brand::OpenAi,
             AgentKind::Antigravity => crate::brands::Brand::Google,
+            AgentKind::OpenCode => crate::brands::Brand::OpenCode,
         }
     }
     /// Who makes it, for "…'s installer".
@@ -212,6 +248,7 @@ impl AgentKind {
             AgentKind::Claude => "Anthropic",
             AgentKind::Codex => "OpenAI",
             AgentKind::Antigravity => "Google",
+            AgentKind::OpenCode => "Anomaly",
         }
     }
     /// The account it signs in with.
@@ -220,6 +257,7 @@ impl AgentKind {
             AgentKind::Claude => "Claude",
             AgentKind::Codex => "ChatGPT",
             AgentKind::Antigravity => "Google",
+            AgentKind::OpenCode => "OpenCode",
         }
     }
     fn program(self) -> &'static str {
@@ -227,6 +265,7 @@ impl AgentKind {
             AgentKind::Claude => "claude",
             AgentKind::Codex => "codex",
             AgentKind::Antigravity => "agy",
+            AgentKind::OpenCode => "opencode",
         }
     }
     /// The agent a key ([`AgentKind::key`]) names.
@@ -239,6 +278,7 @@ impl AgentKind {
             AgentKind::Claude => "claude",
             AgentKind::Codex => "codex",
             AgentKind::Antigravity => "antigravity",
+            AgentKind::OpenCode => "opencode",
         }
     }
 
@@ -247,7 +287,7 @@ impl AgentKind {
     pub fn pastes_code(self) -> bool {
         match self {
             AgentKind::Claude | AgentKind::Antigravity => true,
-            AgentKind::Codex => false,
+            AgentKind::Codex | AgentKind::OpenCode => false,
         }
     }
 }
@@ -790,6 +830,11 @@ pub struct ModelInfo {
     /// The efforts it takes, least first.
     pub efforts: Vec<String>,
 }
+
+/// What OpenCode is told to do before its first prompt (no sign-in page:
+/// the server holds its provider credentials).
+const OPENCODE_SIGN_IN: &str =
+    "Then run `opencode auth login` where its server runs, or choose a model in its own app.";
 
 /// Claude Code's efforts (`--effort`).
 const CLAUDE_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -1444,7 +1489,9 @@ impl AgentKind {
         match (role, self) {
             (Role::Teacher, AgentKind::Codex) => format!("{} {TEACHER_IMAGES}", crate::teach::TEACHER_BRIEF),
             (Role::Teacher, _) => format!("{} {TEACHER_PICTURES}", crate::teach::TEACHER_BRIEF),
-            (Role::Work, AgentKind::Claude | AgentKind::Antigravity) => BRIEF.to_string(),
+            (Role::Work, AgentKind::Claude | AgentKind::Antigravity | AgentKind::OpenCode) => {
+                BRIEF.to_string()
+            }
             (Role::Work, AgentKind::Codex) => format!("{BRIEF} {IMAGE_BRIEF}"),
         }
     }
@@ -1491,6 +1538,7 @@ fn install_dirs(os: Os, home: &str, appdata: Option<&str>, local: Option<&str>) 
         ".npm-global/bin",
         ".bun/bin",
         ".cargo/bin",
+        ".opencode/bin",
     ]
     .iter()
     .map(|d| PathBuf::from(home).join(d))
@@ -1670,6 +1718,7 @@ impl AgentState {
             // (`agy models` lists them only once signed in, in a form not
             // yet seen: its default, or one named with /model.)
             AgentKind::Antigravity => Vec::new(),
+            AgentKind::OpenCode => Vec::new(),
         }
     }
 
@@ -1779,6 +1828,7 @@ impl AgentState {
                 AgentKind::Claude => CLAUDE_EFFORTS.map(str::to_string).to_vec(),
                 AgentKind::Codex => CODEX_EFFORTS.map(str::to_string).to_vec(),
                 AgentKind::Antigravity => AGY_EFFORTS.map(str::to_string).to_vec(),
+                AgentKind::OpenCode => Vec::new(),
             };
         }
         out
@@ -2220,7 +2270,7 @@ impl AgentState {
                     .find(|m| m.about.trim_start().to_lowercase().starts_with("fast") && m.efforts.iter().any(|e| e == "low"))
                     .map(|m| m.id.clone())
             }),
-            AgentKind::Antigravity => None,
+            AgentKind::Antigravity | AgentKind::OpenCode => None,
         };
         let low = quick.is_some() || self.kind == AgentKind::Claude;
         (quick, effort.or_else(|| low.then(|| "low".to_string())))
@@ -2326,6 +2376,7 @@ impl AgentState {
                     .arg("mcp_servers.zigzag.default_tools_approval_mode=\"approve\"");
                 cmd.arg("-");
             }
+            AgentKind::OpenCode => {}
             AgentKind::Antigravity => {
                 // Its tools and brief come from files in its folder (below):
                 // it has no flags for them.
@@ -2677,6 +2728,7 @@ impl AgentState {
                     }
                     agy_event(&v, &mut self.session, &mut agy)
                 }
+                AgentKind::OpenCode => Vec::new(),
             };
             for (id, e) in entries {
                 self.push(id, e);
@@ -6385,7 +6437,7 @@ mod tests {
 
         // Sent (no agent here to run): the chat shows it under the prompt.
         a.kind = AgentKind::Codex;
-        a.found = [Some(None), Some(None), Some(None)];
+        a.found = std::array::from_fn(|_| Some(None));
         a.prompt = "make this into a patch".into();
         a.send(
             Some("127.0.0.1:1".parse().unwrap()),
@@ -7030,6 +7082,16 @@ mod tests {
         }
         let worker = worker.expect("the worker started");
         let alive = |pid: &str| {
+            // (A zombie has ended; some containers' PID 1 never reaps it, and
+            // `kill -0` still finds it.)
+            if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                && stat
+                    .rsplit_once(')')
+                    .and_then(|(_, rest)| rest.split_whitespace().next())
+                    == Some("Z")
+            {
+                return false;
+            }
             Command::new("kill")
                 .args(["-0", pid])
                 .stderr(Stdio::null())
@@ -7451,7 +7513,15 @@ mod tests {
             Some(Some(PathBuf::from("/usr/local/bin/claude"))),
             Some(Some(PathBuf::from("/usr/local/bin/codex"))),
             Some(Some(PathBuf::from("/usr/local/bin/agy"))),
+            Some(Some(PathBuf::from("/usr/local/bin/opencode"))),
         ];
+        // (A look already started by the first frame mustn't overwrite these,
+        // and the panel's usual start is past the first-time Setup.)
+        h.state_mut().agent.lookup = None;
+        h.state_mut().agent.on_setup = false;
+        // (Its models looked up already, so it doesn't search for `codex` and
+        // overwrite the stand-in install above.)
+        h.state_mut().agent.codex_info = Some(CodexInfo::default());
         h.run_steps(4);
         h
     }
@@ -7887,7 +7957,7 @@ mod tests {
         let mut h = studio();
         h.state_mut().agent.config = None;
         h.state_mut().agent.kind = AgentKind::Codex;
-        h.state_mut().agent.found = [Some(None), Some(None), Some(None)]; // none installed
+        h.state_mut().agent.found = std::array::from_fn(|_| Some(None)); // none installed
         h.state_mut().dock.reveal(PanelId::Agent);
         h.run_steps(5);
         h.get_by_label("Set up an AI assistant");
@@ -7895,10 +7965,11 @@ mod tests {
         assert_eq!(h.state().panel_name(PanelId::Agent), "Setup", "its own page, no agent's");
         assert!(h.query_by_label("Prompt").is_none(), "no agent to write to");
         // Each service, to install, and the guide.
-        assert_eq!(h.query_all_by_label("Install").count(), 3);
+        assert_eq!(h.query_all_by_label("Install").count(), AgentKind::ALL.len());
         h.get_by_label("OpenAI · ChatGPT account");
         h.get_by_label("Anthropic · Claude account");
         h.get_by_label("Google · Google account");
+        h.get_by_label("Anomaly · OpenCode account");
         h.get_by_label("Read the guide");
         // This platform's commands, folded away until asked for.
         let first = AgentKind::Codex.install_steps().0[0].1;
@@ -7953,7 +8024,12 @@ mod tests {
         // A pointer press and release over each, as a mouse does (not an
         // accessibility click, which goes straight to the widget).
         let opened = |h: &mut egui_kittest::Harness<'_, crate::app::Studio>, label: &str| -> bool {
-            let at = h.get_by_label(label).rect().center();
+            let node = if label == "Help" {
+                h.get_by_role_and_label(egui::accesskit::Role::Link, label)
+            } else {
+                h.get_by_label(label)
+            };
+            let at = node.rect().center();
             h.hover_at(at);
             h.step();
             h.drag_at(at);
@@ -7965,7 +8041,7 @@ mod tests {
         };
         let mut h = studio();
         h.state_mut().agent.config = None;
-        h.state_mut().agent.found = [Some(None), Some(None), Some(None)];
+        h.state_mut().agent.found = std::array::from_fn(|_| Some(None));
         h.state_mut().agent.on_setup = true;
         h.state_mut().dock.reveal(PanelId::Agent);
         h.run_steps(5);
@@ -7981,7 +8057,7 @@ mod tests {
 
     /// What a look for the programs found: only `here` installed.
     fn found_only(here: &[AgentKind]) -> [Option<Option<PathBuf>>; AgentKind::COUNT] {
-        let mut f: [Option<Option<PathBuf>>; AgentKind::COUNT] = [Some(None), Some(None), Some(None)];
+        let mut f: [Option<Option<PathBuf>>; AgentKind::COUNT] = std::array::from_fn(|_| Some(None));
         for k in here {
             f[k.index()] = Some(Some(PathBuf::from(format!("/c/{}", k.program()))));
         }
@@ -8108,6 +8184,26 @@ mod tests {
                 "npm install -g @anthropic-ai/claude-code"
             ]
         );
+        // OpenCode: the official installer, Homebrew on a Mac, npm elsewhere.
+        assert_eq!(
+            commands(Os::Mac, AgentKind::OpenCode),
+            [
+                "curl -fsSL https://opencode.ai/v2/install | bash",
+                "brew install anomalyco/tap/opencode-v2"
+            ]
+        );
+        assert_eq!(
+            commands(Os::Linux, AgentKind::OpenCode),
+            [
+                "curl -fsSL https://opencode.ai/v2/install | bash",
+                "npm install -g @opencode/cli"
+            ]
+        );
+        assert_eq!(
+            commands(Os::Windows, AgentKind::OpenCode),
+            ["npm install -g @opencode/cli"]
+        );
+        assert!(all_text(Os::Mac, AgentKind::OpenCode).contains("no `opencode` command found"));
         // Antigravity: Google's installer, PowerShell's on Windows.
         assert_eq!(
             commands(Os::Mac, AgentKind::Antigravity),
@@ -8141,13 +8237,14 @@ mod tests {
         use egui_kittest::kittest::Queryable;
         let mut h = studio();
         h.state_mut().agent.config = None;
+        h.state_mut().agent.on_setup = false;
         h.state_mut().agent.kind = AgentKind::Codex;
-        h.state_mut().agent.found = [Some(None), Some(None), Some(None)];
+        h.state_mut().agent.found = std::array::from_fn(|_| Some(None));
         h.state_mut().dock.reveal(PanelId::Agent);
         h.run_steps(5);
         // Not installed: a button that does it.
         h.get_by_label("Set up an AI assistant");
-        assert_eq!(h.query_all_by_label("Install").count(), 3);
+        assert_eq!(h.query_all_by_label("Install").count(), AgentKind::ALL.len());
         // A failed install says why, and can be tried again.
         h.state_mut().agent.setup.step = Step::Failed {
             kind: AgentKind::Codex,
@@ -8156,10 +8253,11 @@ mod tests {
         };
         h.run_steps(3);
         h.get_by_label_contains("Could not resolve host");
-        assert_eq!(h.query_all_by_label("Install").count(), 3);
+        assert_eq!(h.query_all_by_label("Install").count(), AgentKind::ALL.len());
         h.state_mut().agent.setup.step = Step::Idle;
         // Installed but plainly signed out: sign in instead of the ideas.
         let codex = PathBuf::from("/usr/local/bin/codex");
+        h.state_mut().agent.codex_info = Some(CodexInfo::default());
         h.state_mut().agent.found[AgentKind::Codex.index()] = Some(Some(codex));
         h.state_mut().agent.setup.signed_in[AgentKind::Codex.index()] = Some(false);
         h.run_steps(3);
@@ -8205,11 +8303,11 @@ mod tests {
     fn check_again_forgets_what_was_found() {
         let mut a = AgentState {
             path: Some(Some("/nowhere".into())),
-            found: [Some(None), Some(None), Some(None)],
+            found: std::array::from_fn(|_| Some(None)),
             ..Default::default()
         };
         a.check_again();
-        assert_eq!(a.found, [None, None, None]);
+        assert_eq!(a.found, std::array::from_fn(|_| None));
         assert!(a.path.is_none(), "the login PATH is read again too");
     }
 
@@ -8907,7 +9005,18 @@ mod tests {
         assert!(!dirs.iter().any(|d| d.to_string_lossy().contains("agy")));
         assert_eq!(AgentKind::from_key("antigravity"), Some(AgentKind::Antigravity));
         assert_eq!(AgentKind::Antigravity.program(), "agy");
-        assert_eq!(AgentKind::ALL.last(), Some(&AgentKind::Antigravity), "last in the menu");
+    }
+
+    #[test]
+    fn opencode_is_found_where_its_installer_puts_it() {
+        let dirs = install_dirs(Os::Linux, "/home/pat", None, None);
+        assert!(
+            dirs.contains(&PathBuf::from("/home/pat/.opencode/bin")),
+            "{dirs:?}"
+        );
+        assert_eq!(AgentKind::from_key("opencode"), Some(AgentKind::OpenCode));
+        assert_eq!(AgentKind::OpenCode.program(), "opencode");
+        assert_eq!(AgentKind::ALL.last(), Some(&AgentKind::OpenCode), "last in the menu");
     }
 
     #[test]

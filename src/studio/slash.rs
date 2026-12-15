@@ -31,8 +31,8 @@ pub const COMMANDS: [Command; 8] = [
     },
     Command {
         name: "agent",
-        takes: Some("codex or claude"),
-        about: "Switch between Codex and Claude Code (a new chat)",
+        takes: Some("name"),
+        about: "Switch the agent (a new chat)",
     },
     Command {
         name: "new",
@@ -305,7 +305,7 @@ impl Studio {
                         say(self, tr!("Already talking to {agent}.", agent = k.name()));
                     }
                     Some(k) => self.agent.set_kind(k),
-                    None => say(self, tr("Type /agent codex, /agent claude or /agent antigravity.").into()),
+                    None => say(self, tr("Type /agent and an agent's name.").into()),
                 }
             }
             "history" if arg.is_empty() => {
@@ -559,6 +559,7 @@ mod tests {
             Some(Some(PathBuf::from("/usr/local/bin/claude"))),
             Some(None),
             Some(None),
+            Some(None),
         ];
         s
     }
@@ -624,6 +625,8 @@ mod tests {
         s.run_slash("/model gpt-6.2-astra", &ctx);
         s.run_slash("/agent claude", &ctx);
         assert_eq!(s.agent.model(), Some("sonnet"));
+        s.run_slash("/agent opencode", &ctx);
+        assert_eq!(s.agent.kind, AgentKind::OpenCode);
     }
 
     #[test]

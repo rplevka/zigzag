@@ -2387,6 +2387,7 @@ mod tests {
             Some(Some(std::path::PathBuf::from("/usr/local/bin/claude"))),
             Some(Some(std::path::PathBuf::from("/usr/local/bin/codex"))),
             Some(Some(std::path::PathBuf::from("/usr/local/bin/agy"))),
+            Some(Some(std::path::PathBuf::from("/usr/local/bin/opencode"))),
         ];
         h.run_steps(4);
         h
