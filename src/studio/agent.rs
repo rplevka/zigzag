@@ -5,6 +5,7 @@
 //! transcript shows what it said and each step, with a spinner on the one
 //! running, and the canvas marks the objects it's working on.
 
+use crate::agent_opencode;
 use crate::agent_turn::{self, Turn};
 use crate::app::Studio;
 use crate::icons::{self, Icon};
@@ -691,6 +692,14 @@ pub struct AgentState {
     /// servers), looked up off the UI thread once it's found.
     codex_info: Option<CodexInfo>,
     codex_rx: Option<Receiver<CodexInfo>>,
+    /// OpenCode's server (None: the service on this computer) and password.
+    opencode_server: Option<String>,
+    opencode_password: Option<String>,
+    /// While the server or password field has focus: don't look models up yet.
+    pub(crate) opencode_editing: bool,
+    /// OpenCode's models, keyed by the server and password they came from.
+    opencode_info: Option<(String, Vec<ModelInfo>)>,
+    opencode_rx: Option<Receiver<(String, Vec<ModelInfo>)>>,
     /// The slash command menu: the row picked, the prompt it was for, and
     /// the prompt it was closed on (Esc) until that changes.
     pub menu_sel: usize,
@@ -1623,6 +1632,13 @@ impl AgentState {
                 out
             })
         };
+        let opencode_server = v["opencode_server"]
+            .as_str()
+            .and_then(agent_opencode::server_url);
+        let opencode_password = v["opencode_password"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string);
         AgentState {
             kind,
             // The first time (no agent chosen yet): Setup, with the guide.
@@ -1630,6 +1646,8 @@ impl AgentState {
             config,
             model: per("model"),
             effort: per("effort"),
+            opencode_server,
+            opencode_password,
             store: crate::history::Store::usual(),
             ..Default::default()
         }
@@ -1649,15 +1667,131 @@ impl AgentState {
             }
             Value::Object(m)
         };
-        let _ = std::fs::write(
-            f,
-            serde_json::json!({
-                "agent": self.kind.key(),
-                "model": per(&self.model),
-                "effort": per(&self.effort),
-            })
-            .to_string(),
+        let mut out = serde_json::json!({
+            "agent": self.kind.key(),
+            "model": per(&self.model),
+            "effort": per(&self.effort),
+        });
+        if let Some(server) = &self.opencode_server {
+            out["opencode_server"] = Value::String(server.clone());
+        }
+        if let Some(password) = &self.opencode_password {
+            out["opencode_password"] = Value::String(password.clone());
+        }
+        let _ = std::fs::write(f, out.to_string());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+
+    /// OpenCode's server (`None`: the service on this computer).
+    pub fn opencode_server(&self) -> Option<&str> {
+        self.opencode_server.as_deref()
+    }
+
+    /// Set OpenCode's server (normalized; empty is None). Changing it starts
+    /// a new session, since a session belongs to one server.
+    pub fn set_opencode_server(&mut self, raw: Option<String>) {
+        let next = raw.as_deref().and_then(agent_opencode::server_url);
+        if next == self.opencode_server {
+            return;
+        }
+        self.opencode_server = next;
+        self.session = None;
+        self.aside_session = None;
+        self.session_kind = None;
+        self.opencode_info = None;
+        self.opencode_rx = None;
+        self.save();
+    }
+
+    /// OpenCode's server password (`None`: none, or OPENCODE_PASSWORD).
+    pub fn opencode_password(&self) -> Option<&str> {
+        self.opencode_password.as_deref()
+    }
+
+    pub fn set_opencode_password(&mut self, raw: Option<String>) {
+        let next = raw.filter(|s| !s.trim().is_empty());
+        if next == self.opencode_password {
+            return;
+        }
+        self.opencode_password = next;
+        self.opencode_info = None;
+        self.opencode_rx = None;
+        self.save();
+    }
+
+    /// What OpenCode's model list was fetched for.
+    pub(crate) fn opencode_key(&self) -> String {
+        format!(
+            "{}\n{}",
+            self.opencode_server.as_deref().unwrap_or(""),
+            self.opencode_password.as_deref().unwrap_or("")
+        )
+    }
+
+    /// Look OpenCode's models up (off the UI thread), once per server and
+    /// password, and take the answer if it's come.
+    fn opencode_lookup(&mut self, ctx: Option<&egui::Context>) {
+        let mut got = None;
+        let mut clear = false;
+        if let Some(rx) = &self.opencode_rx {
+            match rx.try_recv() {
+                Ok(v) => got = Some(v),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => clear = true,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if clear {
+            self.opencode_rx = None;
+        }
+        let key = self.opencode_key();
+        if let Some((got_key, models)) = got {
+            self.opencode_rx = None;
+            if got_key == key {
+                self.opencode_info = Some((got_key, models));
+            }
+        }
+        if self
+            .opencode_info
+            .as_ref()
+            .is_some_and(|(k, _)| *k != key)
+        {
+            self.opencode_info = None;
+        }
+        if self.opencode_editing {
+            return;
+        }
+        if self.opencode_info.as_ref().is_some_and(|(k, _)| *k == key)
+            || self.opencode_rx.is_some()
+        {
+            return;
+        }
+        let Some(program) = self.find(AgentKind::OpenCode) else {
+            return;
+        };
+        let (server, password) = (
+            self.opencode_server.clone(),
+            self.opencode_password.clone(),
         );
+        let path = self.shell_path();
+        let ctx = ctx.cloned();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let models = agent_opencode::list_models(
+                &program,
+                server.as_deref(),
+                password.as_deref(),
+                path.as_deref(),
+            );
+            let _ = tx.send((key, models));
+            if let Some(ctx) = ctx {
+                ctx.request_repaint();
+            }
+        });
+        self.opencode_rx = Some(rx);
     }
 
     /// The model chosen for the agent in use (`None`: its default).
@@ -1718,7 +1852,15 @@ impl AgentState {
             // (`agy models` lists them only once signed in, in a form not
             // yet seen: its default, or one named with /model.)
             AgentKind::Antigravity => Vec::new(),
-            AgentKind::OpenCode => Vec::new(),
+            AgentKind::OpenCode => {
+                self.opencode_lookup(Some(ctx));
+                let key = self.opencode_key();
+                self.opencode_info
+                    .as_ref()
+                    .filter(|(k, _)| *k == key)
+                    .map(|(_, models)| models.clone())
+                    .unwrap_or_default()
+            }
         }
     }
 
@@ -2376,7 +2518,18 @@ impl AgentState {
                     .arg("mcp_servers.zigzag.default_tools_approval_mode=\"approve\"");
                 cmd.arg("-");
             }
-            AgentKind::OpenCode => {}
+            AgentKind::OpenCode => {
+                if let Some(password) = &self.opencode_password {
+                    cmd.env("OPENCODE_PASSWORD", password);
+                }
+                let model = self.model().map(str::to_string);
+                cmd.args(agent_opencode::run_args(
+                    self.opencode_server.as_deref(),
+                    self.session.as_deref(),
+                    model.as_deref(),
+                    &self.sending_images,
+                ));
+            }
             AgentKind::Antigravity => {
                 // Its tools and brief come from files in its folder (below):
                 // it has no flags for them.
@@ -2522,6 +2675,13 @@ impl AgentState {
             .is_some_and(|f| f.is_some())
         {
             self.codex_lookup(Some(ctx));
+        }
+        if self.kind == AgentKind::OpenCode
+            && self.found[AgentKind::OpenCode.index()]
+                .as_ref()
+                .is_some_and(|f| f.is_some())
+        {
+            self.opencode_lookup(Some(ctx));
         }
     }
 
@@ -6086,6 +6246,129 @@ mod tests {
             Some("-"),
             "prompt on stdin last"
         );
+    }
+
+    #[test]
+    fn opencode_server_and_password_are_remembered() {
+        let file = std::env::temp_dir().join(format!(
+            "zigzag-opencode-agent-{}.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&file);
+        let mut a = AgentState {
+            config: Some(file.clone()),
+            ..Default::default()
+        };
+        assert_eq!(a.opencode_server(), None);
+        assert_eq!(a.opencode_password(), None);
+        a.set_opencode_server(Some("nas:4096".into()));
+        a.set_opencode_password(Some("pw".into()));
+        assert_eq!(a.opencode_server(), Some("http://nas:4096"));
+        assert_eq!(a.opencode_password(), Some("pw"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "agent.json is owner-only");
+        }
+        let b = AgentState::load_from(Some(file.clone()));
+        assert_eq!(b.opencode_server(), Some("http://nas:4096"));
+        assert_eq!(b.opencode_password(), Some("pw"));
+        a.set_opencode_server(Some("  ".into()));
+        assert_eq!(a.opencode_server(), None);
+        a.set_opencode_password(Some("".into()));
+        assert_eq!(a.opencode_password(), None);
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn changing_the_opencode_server_starts_a_new_session() {
+        let mut a = AgentState {
+            kind: AgentKind::OpenCode,
+            ..Default::default()
+        };
+        a.set_opencode_server(Some("nas:4096".into()));
+        a.session = Some("ses_1".into());
+        a.session_kind = Some(AgentKind::OpenCode);
+        a.set_opencode_server(Some("other:4096".into()));
+        assert_eq!(a.session, None);
+        assert_eq!(a.session_kind, None);
+    }
+
+    #[test]
+    fn opencode_command_carries_server_session_model_and_images() {
+        let args = |a: &mut AgentState| -> (Vec<String>, std::process::Command) {
+            let cmd = a.command("opencode".into(), "http://127.0.0.1:1/mcp", None, 1);
+            let args = cmd
+                .get_args()
+                .map(|x| x.to_string_lossy().into_owned())
+                .collect();
+            (args, cmd)
+        };
+        let mut a = AgentState {
+            kind: AgentKind::OpenCode,
+            ..Default::default()
+        };
+        let (bare, _) = args(&mut a);
+        assert_eq!(bare, ["run", "--format", "json", "--auto"]);
+        a.model[AgentKind::OpenCode.index()] = Some("opencode-go/deepseek-v4.1-flash".into());
+        a.set_opencode_server(Some("http://nas:4096".into()));
+        a.set_opencode_password(Some("pw".into()));
+        a.session = Some("ses_1".into());
+        a.sending_images = vec![PathBuf::from("/tmp/a.png")];
+        let (full, cmd) = args(&mut a);
+        assert_eq!(
+            full,
+            [
+                "run",
+                "--format",
+                "json",
+                "--session",
+                "ses_1",
+                "--server",
+                "http://nas:4096",
+                "--model",
+                "opencode-go/deepseek-v4.1-flash",
+                "--file",
+                "/tmp/a.png",
+                "--auto"
+            ]
+        );
+        let env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == "OPENCODE_PASSWORD")
+            .and_then(|(_, v)| v);
+        assert_eq!(env, Some(std::ffi::OsStr::new("pw")));
+        assert_eq!(cmd.get_current_dir(), Some(a.work_dir().as_path()));
+    }
+
+    #[test]
+    fn opencode_models_come_from_the_server_lookup() {
+        let ctx = egui::Context::default();
+        let mut a = AgentState {
+            kind: AgentKind::OpenCode,
+            ..Default::default()
+        };
+        let key = a.opencode_key();
+        a.opencode_info = Some((
+            key,
+            vec![ModelInfo {
+                id: "opencode-go/deepseek-v4.1-flash".into(),
+                name: "opencode-go/deepseek-v4.1-flash".into(),
+                about: String::new(),
+                efforts: Vec::new(),
+            }],
+        ));
+        let models = a.models(&ctx);
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "opencode-go/deepseek-v4.1-flash");
+        assert!(a.efforts(&ctx).is_empty());
+        a.role = Role::Teacher;
+        assert_eq!(a.run_settings(), (None, None));
+        // A stale cache isn't shown, and editing the server pauses lookups.
+        a.opencode_editing = true;
+        a.opencode_info = Some(("stale".into(), models));
+        assert!(a.models(&ctx).is_empty());
     }
 
     /// The teacher, with nothing chosen in the panel: a quick model at low
