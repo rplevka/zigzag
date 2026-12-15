@@ -379,6 +379,8 @@ struct Run {
     resumed: bool,
     /// What Antigravity has said so far, in pieces (see [`AgyStream`]).
     agy: AgyStream,
+    /// What OpenCode has said so far in pieces.
+    opencode: agent_opencode::Stream,
     /// When its final result came in, and whether that was a success: an
     /// Antigravity that doesn't exit after it is stopped (see `poll`).
     result_at: Option<(Instant, bool)>,
@@ -700,6 +702,10 @@ pub struct AgentState {
     /// OpenCode's models, keyed by the server and password they came from.
     opencode_info: Option<(String, Vec<ModelInfo>)>,
     opencode_rx: Option<Receiver<(String, Vec<ModelInfo>)>>,
+    /// OpenCode's session check while it runs.
+    session_start: Option<agent_opencode::Preflight>,
+    /// The next OpenCode prompt starts a new session (its brief goes first).
+    new_session: bool,
     /// The slash command menu: the row picked, the prompt it was for, and
     /// the prompt it was closed on (Esc) until that changes.
     pub menu_sel: usize,
@@ -779,6 +785,10 @@ pub struct Chat {
     last_turn: Option<Role>,
     news: [Vec<String>; 2],
     run: Option<Run>,
+    /// OpenCode's session check while it runs.
+    session_start: Option<agent_opencode::Preflight>,
+    /// The next OpenCode prompt starts a new session (its brief goes first).
+    new_session: bool,
     started: Option<Instant>,
     turn: Turn,
     work: Work,
@@ -1994,6 +2004,8 @@ impl AgentState {
         swap(&mut self.last_turn, &mut c.last_turn);
         swap(&mut self.news, &mut c.news);
         swap(&mut self.run, &mut c.run);
+        swap(&mut self.session_start, &mut c.session_start);
+        swap(&mut self.new_session, &mut c.new_session);
         swap(&mut self.started, &mut c.started);
         swap(&mut self.turn, &mut c.turn);
         swap(&mut self.work, &mut c.work);
@@ -2049,6 +2061,7 @@ impl AgentState {
         self.take_role(Role::Work);
         self.session = session;
         self.session_kind = Some(kind);
+        self.new_session = false;
     }
 
     /// The next message is `role`'s agent's: its own session is the one
@@ -2154,6 +2167,7 @@ impl AgentState {
             kind: self.kind,
             resumed: false,
             agy: AgyStream::default(),
+            opencode: agent_opencode::Stream::new(),
             result_at: None,
         });
     }
@@ -2213,6 +2227,9 @@ impl AgentState {
         self.unqueue();
         self.held = None;
         self.fix_held = None;
+        if let Some(pre) = self.session_start.take() {
+            pre.stop();
+        }
         if self.deferred.take().is_some() {
             self.log.push(Entry::Error(tr("Stopped.").into()));
         }
@@ -2230,6 +2247,11 @@ impl AgentState {
     /// message's Send Now): like [`Self::stop`], but what's still queued
     /// stays queued, and the notes waiting for it stay too.
     pub fn interrupt(&mut self) {
+        if let Some(pre) = self.session_start.take() {
+            pre.stop();
+            self.deferred = None;
+            self.log.push(Entry::Info(tr("Stopped to send your message now.").into()));
+        }
         if let Some(r) = self.run.take() {
             if let Ok(mut c) = r.child.lock() {
                 end_run(&mut c);
@@ -2242,6 +2264,9 @@ impl AgentState {
     /// The lesson it was giving was ended from its bar, and its turn with
     /// it: what's queued still goes.
     pub fn end_lesson(&mut self) {
+        if let Some(pre) = self.session_start.take() {
+            pre.stop();
+        }
         let waiting = self.deferred.take().is_some();
         if let Some(r) = self.run.take() {
             if let Ok(mut c) = r.child.lock() {
@@ -2286,6 +2311,7 @@ impl AgentState {
         self.calls.clear();
         self.open_steps.clear();
         self.session = None;
+        self.new_session = false;
         // (Both agents start afresh: the teacher's conversation too.)
         self.aside_session = None;
         self.aside_kind = None;
@@ -2646,6 +2672,7 @@ impl AgentState {
         if self.session_kind != Some(self.kind) {
             self.session = None;
             self.session_kind = Some(self.kind);
+            self.new_session = false;
         }
         // Where its program is and (Codex) the person's tool servers are
         // looked up off the UI thread (see `warm_up`): until they're in, the
@@ -2703,6 +2730,55 @@ impl AgentState {
         images: Vec<PathBuf>,
         ctx: &egui::Context,
     ) {
+        if self.kind == AgentKind::OpenCode {
+            let Some(program) = self.find(AgentKind::OpenCode) else {
+                self.log
+                    .push(Entry::Error(self.kind.not_installed_message(Os::CURRENT)));
+                return;
+            };
+            let (server, password) = (
+                self.opencode_server.clone(),
+                self.opencode_password.clone(),
+            );
+            let path = self.shell_path();
+            let wake_ctx = ctx.clone();
+            let started = agent_opencode::start_preflight(
+                &program,
+                server.as_deref(),
+                password.as_deref(),
+                path.as_deref(),
+                self.session.as_deref(),
+                move || wake_ctx.request_repaint(),
+            );
+            match started {
+                Ok(pre) => {
+                    self.session_start = Some(pre);
+                    self.deferred = Some(Deferred {
+                        addr,
+                        text,
+                        images,
+                        ctx: ctx.clone(),
+                    });
+                }
+                Err(e) => self.log.push(Entry::Error(tr!(
+                    "Couldn't start {agent}: {error}",
+                    agent = self.kind.name(),
+                    error = e
+                ))),
+            }
+            return;
+        }
+        self.launch_now(addr, text, images, ctx);
+    }
+
+    /// Launch the agent's program, once its setup checks have passed.
+    fn launch_now(
+        &mut self,
+        addr: std::net::SocketAddr,
+        text: String,
+        images: Vec<PathBuf>,
+        ctx: &egui::Context,
+    ) {
         self.sending_images = images;
         let Some(program) = self.find(self.kind) else {
             self.log
@@ -2722,8 +2798,12 @@ impl AgentState {
         let mut cmd = self.command(program, &url, bridge, addr.port());
         // The prompt goes in on stdin (no shell quoting to worry about),
         // except to Antigravity, which takes it on its command line.
-        let first = self.session.is_none();
-        let prompt = if self.kind == AgentKind::Codex && first {
+        let first = if self.kind == AgentKind::OpenCode {
+            std::mem::take(&mut self.new_session)
+        } else {
+            self.session.is_none()
+        };
+        let prompt = if matches!(self.kind, AgentKind::Codex | AgentKind::OpenCode) && first {
             format!("{}\n\n{text}", self.kind.brief(self.role))
         } else {
             text
@@ -2825,12 +2905,67 @@ impl AgentState {
             kind: self.kind,
             resumed: self.session.is_some(),
             agy: AgyStream::new(),
+            opencode: agent_opencode::Stream::new(),
             result_at: None,
         });
     }
 
+    /// Check how OpenCode's session preflight is doing. Returns whether the
+    /// panel may go on to handle a launched run; a prompt waiting for the
+    /// preflight stays deferred until it answers.
+    fn poll_opencode_start(&mut self) -> bool {
+        let Some(pre) = self.session_start.as_ref() else {
+            return true;
+        };
+        if pre.expired() {
+            pre.stop();
+            self.session_start = None;
+            self.deferred = None;
+            self.log
+                .push(Entry::Error(tr("OpenCode didn't answer in time.").into()));
+            return false;
+        }
+        let got = match pre.rx.try_recv() {
+            Ok(result) => Some(result),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Some(Err(tr("Stopped.").to_string()))
+            }
+        };
+        let Some(result) = got else {
+            return false;
+        };
+        self.session_start = None;
+        match result {
+            Ok((sid, fresh)) => {
+                let resumed = self.session.is_some();
+                self.session = Some(sid);
+                self.session_kind = Some(AgentKind::OpenCode);
+                self.new_session = fresh;
+                if fresh && resumed {
+                    self.log.push(Entry::Info(tr!(
+                        "{agent} can't pick up the earlier session (it's no longer there). Send your message again to go on in a new one; it won't remember what was said before.",
+                        agent = AgentKind::OpenCode.name()
+                    )));
+                }
+                if let Some(d) = self.deferred.take() {
+                    let ctx = d.ctx.clone();
+                    self.launch_now(d.addr, d.text, d.images, &ctx);
+                }
+            }
+            Err(msg) => {
+                self.deferred = None;
+                self.log.push(Entry::Error(format!("OpenCode: {msg}")));
+            }
+        }
+        false
+    }
+
     /// Take in what the agent printed since last frame.
     pub fn poll(&mut self) {
+        if !self.poll_opencode_start() {
+            return;
+        }
         if let Some(d) = self.deferred.take() {
             let ctx = d.ctx.clone();
             if self.ready_to_start(&ctx) {
@@ -2874,6 +3009,7 @@ impl AgentState {
             .filter(|(_, at)| run.eof || at.elapsed() > LAST_WORDS)
             .map(|(code, _)| code);
         let mut agy = std::mem::take(&mut run.agy);
+        let mut opencode = std::mem::take(&mut run.opencode);
         let mut result = None;
         for l in lines {
             let Ok(v) = serde_json::from_str::<Value>(&l) else {
@@ -2888,14 +3024,20 @@ impl AgentState {
                     }
                     agy_event(&v, &mut self.session, &mut agy)
                 }
-                AgentKind::OpenCode => Vec::new(),
+                AgentKind::OpenCode => opencode.event(&v, &mut self.session),
             };
             for (id, e) in entries {
                 self.push(id, e);
             }
         }
+        if ended.is_some() {
+            for (id, e) in opencode.finish() {
+                self.push(id, e);
+            }
+        }
         if let Some(run) = &mut self.run {
             run.agy = agy;
+            run.opencode = opencode;
             // (The panel looks again every tenth of a second while it works.)
             if let Some(ok) = result {
                 run.result_at.get_or_insert((Instant::now(), ok));
@@ -6371,6 +6513,288 @@ mod tests {
         assert!(a.models(&ctx).is_empty());
     }
 
+    #[cfg(unix)]
+    fn fake_opencode(dir: &std::path::Path, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let body = body.replace("@DIR@", &dir.display().to_string());
+        let p = dir.join("opencode");
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        let mut perms = std::fs::metadata(&p).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&p, perms).unwrap();
+        p
+    }
+
+    #[cfg(unix)]
+    fn wait_agent_idle(a: &mut AgentState) {
+        for _ in 0..500 {
+            a.poll();
+            if !a.running() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("agent didn't finish; log={:?}", a.log);
+    }
+
+    #[cfg(unix)]
+    fn opencode_test_file(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "zigzag-opencode-run-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opencode_turn_creates_patch_checks_restricts_and_streams() {
+        let _env = AGENT_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = opencode_test_file("turn");
+        let fake = fake_opencode(
+            &dir,
+            r#"case "$1" in
+  models) exit 0 ;;
+  api)
+    if [ "$2" = "patch" ]; then
+      echo "PATCH $*" >> "@DIR@/calls"
+      if [ -f "@DIR@/created" ]; then exit 0; else exit 1; fi
+    fi
+    echo "POST $*" >> "@DIR@/calls"
+    prev=""
+    for a in "$@"; do
+      if [ "$prev" = "-d" ]; then printf '%s' "$a" > "@DIR@/body.json"; fi
+      prev="$a"
+    done
+    touch "@DIR@/created"
+    echo '{"data":{"id":"ses_new"}}'
+    exit 0 ;;
+  run)
+    n=$(cat "@DIR@/count" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "@DIR@/count"
+    printf '%s\n' "$*" > "@DIR@/args.$n"
+    cat > "@DIR@/stdin.$n"
+    echo '{"type":"text","sessionID":"ses_new","part":{"id":"t","type":"text","text":"Made it."}}'
+    echo '{"type":"tool_use","sessionID":"ses_new","part":{"partID":"p1","tool":"zigzag_get_design","state":{"status":"completed","input":{"width_mm":40}}}}'
+    echo '{"type":"idle","sessionID":"ses_new","outcome":"succeeded"}'
+    exit 0 ;;
+esac
+exit 0"#,
+        );
+        unsafe { std::env::set_var("ZIGZAG_OPENCODE", &fake) };
+        let mut a = AgentState {
+            kind: AgentKind::OpenCode,
+            path: Some(None),
+            config: Some(dir.join("agent.json")),
+            ..Default::default()
+        };
+        a.found[AgentKind::OpenCode.index()] = Some(Some(fake.clone()));
+        a.model[AgentKind::OpenCode.index()] = Some("opencode-go/x".into());
+        let key = a.opencode_key();
+        a.opencode_info = Some((key, Vec::new()));
+        let ctx = egui::Context::default();
+        let addr = Some("127.0.0.1:1".parse().unwrap());
+
+        a.prompt = "make it blue".into();
+        a.send(addr, &ctx);
+        wait_agent_idle(&mut a);
+        assert_eq!(a.session.as_deref(), Some("ses_new"));
+        assert!(a.log.contains(&Entry::Said("Made it.".into())), "{:?}", a.log);
+        assert!(
+            a.log
+                .iter()
+                .any(|e| matches!(e, Entry::Tool(n, _, Some(true)) if n == "get_design")),
+            "{:?}",
+            a.log
+        );
+        assert!(a.log.iter().any(|e| matches!(e, Entry::Done(_))), "{:?}", a.log);
+        let args1 = std::fs::read_to_string(dir.join("args.1")).unwrap();
+        assert!(
+            args1.contains("--session ses_new")
+                && args1.contains("--model opencode-go/x")
+                && args1.contains("--auto")
+                && args1.contains("--format json"),
+            "{args1}"
+        );
+        let stdin1 = std::fs::read_to_string(dir.join("stdin.1")).unwrap();
+        assert!(
+            stdin1.contains(&AgentKind::OpenCode.brief(Role::Work)),
+            "first prompt carries the brief"
+        );
+        let post = std::fs::read_to_string(dir.join("body.json")).unwrap();
+        assert!(post.contains("zigzag_*") && post.contains("deny"), "{post}");
+
+        a.prompt = "make it green".into();
+        a.send(addr, &ctx);
+        wait_agent_idle(&mut a);
+        let args2 = std::fs::read_to_string(dir.join("args.2")).unwrap();
+        assert!(args2.contains("--session ses_new"), "{args2}");
+        let stdin2 = std::fs::read_to_string(dir.join("stdin.2")).unwrap();
+        assert!(!stdin2.contains(&AgentKind::OpenCode.brief(Role::Work)), "{stdin2}");
+        let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
+        assert_eq!(calls.matches("POST").count(), 1, "{calls}");
+        assert!(calls.contains("PATCH"), "{calls}");
+        unsafe { std::env::remove_var("ZIGZAG_OPENCODE") };
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opencode_preflight_failure_shows_the_error_and_does_not_run() {
+        let _env = AGENT_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = opencode_test_file("fail");
+        let fake = fake_opencode(
+            &dir,
+            r#"case "$1" in
+  models) exit 0 ;;
+  api) echo "Server at http://x rejected the password" >&2; exit 1 ;;
+  run) touch "@DIR@/ran"; exit 0 ;;
+esac
+exit 0"#,
+        );
+        unsafe { std::env::set_var("ZIGZAG_OPENCODE", &fake) };
+        let mut a = AgentState {
+            kind: AgentKind::OpenCode,
+            path: Some(None),
+            config: Some(dir.join("agent.json")),
+            ..Default::default()
+        };
+        a.found[AgentKind::OpenCode.index()] = Some(Some(fake));
+        let key = a.opencode_key();
+        a.opencode_info = Some((key, Vec::new()));
+        let ctx = egui::Context::default();
+        a.prompt = "make it blue".into();
+        a.send(Some("127.0.0.1:1".parse().unwrap()), &ctx);
+        wait_agent_idle(&mut a);
+        assert!(
+            a.log
+                .iter()
+                .any(|e| matches!(e, Entry::Error(m) if m.contains("rejected the password"))),
+            "{:?}",
+            a.log
+        );
+        assert!(!dir.join("ran").exists(), "no run started");
+        assert_eq!(a.session, None);
+        assert!(!a.running());
+        unsafe { std::env::remove_var("ZIGZAG_OPENCODE") };
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stopping_during_opencode_preflight_kills_the_check() {
+        let _env = AGENT_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = opencode_test_file("stop");
+        let fake = fake_opencode(
+            &dir,
+            r#"case "$1" in
+  models) exit 0 ;;
+  api) echo $$ > "@DIR@/pid"; exec sleep 30 ;;
+  run) exit 0 ;;
+esac
+exit 0"#,
+        );
+        unsafe { std::env::set_var("ZIGZAG_OPENCODE", &fake) };
+        let mut a = AgentState {
+            kind: AgentKind::OpenCode,
+            path: Some(None),
+            config: Some(dir.join("agent.json")),
+            ..Default::default()
+        };
+        a.found[AgentKind::OpenCode.index()] = Some(Some(fake));
+        let key = a.opencode_key();
+        a.opencode_info = Some((key, Vec::new()));
+        let ctx = egui::Context::default();
+        a.prompt = "make it blue".into();
+        a.send(Some("127.0.0.1:1".parse().unwrap()), &ctx);
+        let mut pid = None;
+        for _ in 0..200 {
+            a.poll();
+            if let Some(p) = std::fs::read_to_string(dir.join("pid"))
+                .ok()
+                .filter(|p| !p.trim().is_empty())
+            {
+                pid = Some(p.trim().to_string());
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let pid = pid.expect("preflight started");
+        a.stop();
+        assert!(!a.running());
+        assert_eq!(a.log.last(), Some(&Entry::Error("Stopped.".into())));
+        let mut gone = false;
+        for _ in 0..100 {
+            let zombie = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|s| s.rsplit_once(')').map(|(_, r)| r.to_string()))
+                .and_then(|r| r.split_whitespace().next().map(|s| s == "Z"))
+                .unwrap_or(false);
+            let alive = Command::new("kill")
+                .args(["-0", &pid])
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            if zombie || !alive {
+                gone = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(gone, "preflight child ended");
+        unsafe { std::env::remove_var("ZIGZAG_OPENCODE") };
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opencode_stream_flushes_trailing_text_at_exit() {
+        let _env = AGENT_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = opencode_test_file("flush");
+        let fake = fake_opencode(
+            &dir,
+            r#"case "$1" in
+  models) exit 0 ;;
+  api) echo '{"data":{"id":"ses_new"}}'; exit 0 ;;
+  run)
+    cat > "@DIR@/stdin"
+    echo '{"type":"text","sessionID":"ses_new","part":{"id":"t","type":"text","text":"No idle"}}'
+    exit 0 ;;
+esac
+exit 0"#,
+        );
+        unsafe { std::env::set_var("ZIGZAG_OPENCODE", &fake) };
+        let mut a = AgentState {
+            kind: AgentKind::OpenCode,
+            path: Some(None),
+            config: Some(dir.join("agent.json")),
+            ..Default::default()
+        };
+        a.found[AgentKind::OpenCode.index()] = Some(Some(fake));
+        let key = a.opencode_key();
+        a.opencode_info = Some((key, Vec::new()));
+        let ctx = egui::Context::default();
+        a.prompt = "make it blue".into();
+        a.send(Some("127.0.0.1:1".parse().unwrap()), &ctx);
+        wait_agent_idle(&mut a);
+        let pos = a
+            .log
+            .iter()
+            .position(|e| *e == Entry::Said("No idle".into()))
+            .unwrap_or_else(|| panic!("text flushed: {:?}", a.log));
+        assert!(
+            a.log[pos + 1..].iter().any(|e| matches!(e, Entry::Done(_))),
+            "{:?}",
+            a.log
+        );
+        unsafe { std::env::remove_var("ZIGZAG_OPENCODE") };
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The teacher, with nothing chosen in the panel: a quick model at low
     /// effort (Codex's newest that calls itself fast; Claude's Sonnet). What
     /// is chosen is used, for the teacher as for the work agent.
@@ -8737,6 +9161,7 @@ mod tests {
                 kind: AgentKind::Claude,
                 resumed: true,
                 agy: AgyStream::default(),
+                opencode: agent_opencode::Stream::new(),
                 result_at: None,
             }),
             ..Default::default()
@@ -8969,6 +9394,7 @@ mod tests {
                 kind: AgentKind::Claude,
                 resumed: false,
                 agy: AgyStream::default(),
+                opencode: agent_opencode::Stream::new(),
                 result_at: None,
             }),
             ..Default::default()
