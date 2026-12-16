@@ -1,0 +1,204 @@
+name: Packages from main
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-packages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and test x86-64 Linux binaries
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Install build and smoke-test dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git pkg-config python3 \
+            libssl-dev libx11-dev libx11-xcb-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev \
+            libegl1-mesa-dev libgl1-mesa-dri libxcursor1 libxrandr2 libxi6 \
+            xvfb xauth dbus-x11 fonts-dejavu-core
+
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve version
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "Cargo.toml has an unexpected version: $version" >&2
+            exit 1
+          }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: linux-x86_64-ubuntu-22.04-main
+          cache-on-failure: true
+
+      - name: Build release binaries
+        env:
+          ZIGZAG_OFFICIAL_BUILD: ${{ github.repository == 'simpsoka/zigzag' && '1' || '' }}
+        run: >
+          cargo build --locked --release --features gui,ble
+          --target x86_64-unknown-linux-gnu
+          --bin zigzag-studio --bin zigzag --bin zigzag-mcp
+
+      - name: Package and test the download
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: bash packaging/linux/package.sh . "$RELEASE_VERSION"
+
+      - name: Save tested release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: ZigZag-${{ steps.version.outputs.version }}-x86_64-linux
+          path: |
+            dist/ZigZag-${{ steps.version.outputs.version }}-x86_64-linux.tar.gz
+            dist/SHA256SUMS-linux.txt
+          if-no-files-found: error
+
+      - name: Save tested binaries for RPM packaging
+        uses: actions/upload-artifact@v7
+        with:
+          name: ZigZag-${{ steps.version.outputs.version }}-binaries-linux
+          path: |
+            target/x86_64-unknown-linux-gnu/release/zigzag-studio
+            target/x86_64-unknown-linux-gnu/release/zigzag
+            target/x86_64-unknown-linux-gnu/release/zigzag-mcp
+          if-no-files-found: error
+
+      - name: Save smoke-test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-smoke-${{ steps.version.outputs.version }}
+          path: dist/linux-smoke/
+          if-no-files-found: ignore
+
+  rpm:
+    name: Build Fedora RPM
+    needs: build
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install RPM build tools
+        run: dnf install -y rpm-build findutils git tar
+
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download tested binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: ZigZag-${{ needs.build.outputs.version }}-binaries-linux
+          path: bin
+
+      - name: Build Fedora RPM
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+        run: bash packaging/rpm/package.sh . "$RELEASE_VERSION" bin
+
+      - name: Save RPM package
+        uses: actions/upload-artifact@v7
+        with:
+          name: ZigZag-${{ needs.build.outputs.version }}-x86_64-fedora
+          path: |
+            dist/ZigZag-${{ needs.build.outputs.version }}-x86_64-fedora.rpm
+            dist/SHA256SUMS-rpm.txt
+          if-no-files-found: error
+
+  publish:
+    name: Publish packages to the version release
+    needs: [build, rpm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download Linux tarball
+        uses: actions/download-artifact@v8
+        with:
+          name: ZigZag-${{ needs.build.outputs.version }}-x86_64-linux
+          path: dist
+
+      - name: Download Fedora RPM
+        uses: actions/download-artifact@v8
+        with:
+          name: ZigZag-${{ needs.build.outputs.version }}-x86_64-fedora
+          path: dist
+
+      - name: Checkout release notes
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS-linux.txt && sha256sum --check SHA256SUMS-rpm.txt)
+          assets=(
+            "dist/ZigZag-$RELEASE_VERSION-x86_64-linux.tar.gz"
+            "dist/SHA256SUMS-linux.txt"
+            "dist/ZigZag-$RELEASE_VERSION-x86_64-fedora.rpm"
+            "dist/SHA256SUMS-rpm.txt"
+          )
+          for f in "${assets[@]}"; do
+            test -s "$f"
+          done
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" --clobber "${assets[@]}"
+          else
+            notes_args=(--notes "Automated build from main at $RELEASE_SHA.")
+            notes_file="packaging/releases/$RELEASE_VERSION.md"
+            if [[ -f "$notes_file" ]]; then
+              notes_args=(--notes-file "$notes_file")
+            fi
+            target_args=()
+            if ! gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+              target_args=(--target "$RELEASE_SHA")
+            fi
+            gh release create "$RELEASE_TAG" --title "ZigZag $RELEASE_VERSION" \
+              "${target_args[@]}" "${notes_args[@]}" "${assets[@]}"
+          fi
