@@ -122,6 +122,16 @@ jobs:
             source/dist/SHA256SUMS-linux.txt
           if-no-files-found: error
 
+      - name: Save built binaries for RPM packaging
+        uses: actions/upload-artifact@v7
+        with:
+          name: ZigZag-${{ steps.release.outputs.version }}-binaries-linux
+          path: |
+            source/target/x86_64-unknown-linux-gnu/release/zigzag-studio
+            source/target/x86_64-unknown-linux-gnu/release/zigzag
+            source/target/x86_64-unknown-linux-gnu/release/zigzag-mcp
+          if-no-files-found: error
+
       - name: Save smoke-test evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -130,9 +140,54 @@ jobs:
           path: source/dist/linux-smoke/
           if-no-files-found: ignore
 
+  rpm:
+    name: Build Fedora RPM
+    needs: build
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install RPM build tools
+        run: dnf install -y rpm-build findutils git tar
+
+      - name: Checkout packaging
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Checkout tagged source
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ needs.build.outputs.tag }}
+          path: source
+          persist-credentials: false
+
+      - name: Download tested binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: ZigZag-${{ needs.build.outputs.version }}-binaries-linux
+          path: bin
+
+      - name: Build Fedora RPM
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+        run: bash packaging/rpm/package.sh source "$RELEASE_VERSION" bin
+
+      - name: Save RPM package
+        uses: actions/upload-artifact@v7
+        with:
+          name: ZigZag-${{ needs.build.outputs.version }}-x86_64-fedora
+          path: |
+            source/dist/ZigZag-${{ needs.build.outputs.version }}-x86_64-fedora.rpm
+            source/dist/SHA256SUMS-rpm.txt
+          if-no-files-found: error
+
   publish:
     name: Attach Linux downloads to the release
-    needs: build
+    needs: [build, rpm]
     if: github.event_name == 'release' || inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -145,6 +200,12 @@ jobs:
           name: ZigZag-${{ needs.build.outputs.version }}-x86_64-linux
           path: dist
 
+      - name: Download Fedora RPM
+        uses: actions/download-artifact@v8
+        with:
+          name: ZigZag-${{ needs.build.outputs.version }}-x86_64-fedora
+          path: dist
+
       - name: Verify and upload
         working-directory: dist
         env:
@@ -154,7 +215,9 @@ jobs:
           RELEASE_VERSION: ${{ needs.build.outputs.version }}
         run: |
           sha256sum --check SHA256SUMS-linux.txt
+          sha256sum --check SHA256SUMS-rpm.txt
           # Require the release to exist; never create or move its tag.
           gh release view "$RELEASE_TAG" >/dev/null
           gh release upload "$RELEASE_TAG" --clobber \
-            "ZigZag-$RELEASE_VERSION-x86_64-linux.tar.gz" SHA256SUMS-linux.txt
+            "ZigZag-$RELEASE_VERSION-x86_64-linux.tar.gz" SHA256SUMS-linux.txt \
+            "ZigZag-$RELEASE_VERSION-x86_64-fedora.rpm" SHA256SUMS-rpm.txt

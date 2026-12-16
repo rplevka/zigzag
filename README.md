@@ -91,6 +91,13 @@ inside the extracted folder. It also includes the `zigzag` CLI and
 `zigzag-mcp` bridge; no Rust installation is needed. See the included
 `README.txt` for runtime dependencies and Bluetooth setup.
 
+On Fedora, the `ZigZag-<version>-x86_64-fedora.rpm` asset installs the studio,
+CLI, bridge, bundled fonts and desktop entry system-wide:
+
+```sh
+sudo dnf install ./ZigZag-<version>-x86_64-fedora.rpm
+```
+
 ### iPad
 
 **[ZigZag on the App Store](https://apps.apple.com/us/app/zigzag-embroidery/id6841150393)**
