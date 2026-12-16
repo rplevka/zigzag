@@ -229,19 +229,31 @@ pub fn fontdb() -> std::sync::Arc<usvg::fontdb::Database> {
     .clone()
 }
 
+/// Where the bundled fonts are looked for, in order, beside `exe`.
+fn bundled_font_places(exe: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Some(by_exe) = exe.parent() else {
+        return Vec::new();
+    };
+    vec![
+        by_exe.join("../Resources/fonts"),
+        by_exe.join("fonts"),
+        std::path::PathBuf::from("/usr/share/zigzag/fonts"),
+    ]
+}
+
 /// The fonts that come with ZigZag: a `fonts` folder (with its list,
 /// `fonts.json`) in the Mac app's Resources, or beside the program
-/// elsewhere; in a debug build, the source tree's. `ZIGZAG_FONT_DIR` names
-/// another folder of font files instead (the letter census uses it to try
-/// fonts that aren't installed).
+/// elsewhere; in a Linux package, under `/usr/share/zigzag/fonts`; in a
+/// debug build, the source tree's. `ZIGZAG_FONT_DIR` names another folder
+/// of font files instead (the letter census uses it to try fonts that
+/// aren't installed).
 pub fn bundled_font_dir() -> Option<std::path::PathBuf> {
     if let Some(d) = std::env::var_os("ZIGZAG_FONT_DIR") {
         return Some(d.into());
     }
     let exe = std::env::current_exe().ok()?;
-    let by_exe = exe.parent()?;
     #[allow(unused_mut)]
-    let mut places = vec![by_exe.join("../Resources/fonts"), by_exe.join("fonts")];
+    let mut places = bundled_font_places(&exe);
     // (Not in a release build: that would name the folder it was built in.)
     #[cfg(debug_assertions)]
     places.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts"));
@@ -1597,6 +1609,15 @@ mod tests {
         let area = shapes.iter().find(|s| s.part == Part::Fill).unwrap();
         assert_eq!((line.params.kind, line.params.len), (Some(Kind::Run), Some(1.5)));
         assert_eq!(area.params.len, None);
+    }
+
+    #[test]
+    fn packaged_fonts_are_found_under_usr_share() {
+        let places = bundled_font_places(std::path::Path::new("/usr/bin/zigzag"));
+        assert!(
+            places.contains(&std::path::PathBuf::from("/usr/share/zigzag/fonts")),
+            "{places:?}"
+        );
     }
 }
 

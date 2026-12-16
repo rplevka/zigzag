@@ -1,0 +1,40 @@
+%global debug_package %{nil}
+
+Name:           zigzag
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Turn SVG artwork into machine embroidery
+License:        Apache-2.0
+URL:            https://zigzag.diy/
+ExclusiveArch:  x86_64
+Requires:       hicolor-icon-theme
+
+%description
+ZigZag turns SVG artwork into machine embroidery, with a visual editor,
+lettering, image tracing and MCP agent support.
+
+%prep
+
+%build
+
+%install
+mkdir -p "%{buildroot}"
+cp -a "%{zigzag_stage}/." "%{buildroot}/"
+
+%files
+%{_bindir}/zigzag-studio
+%{_bindir}/zigzag
+%{_bindir}/zigzag-mcp
+%{_datadir}/zigzag/fonts
+%{_datadir}/applications/io.github.simpsoka.zigzag.desktop
+%{_datadir}/metainfo/io.github.simpsoka.zigzag.metainfo.xml
+%{_datadir}/icons/hicolor/256x256/apps/io.github.simpsoka.zigzag.png
+%{_datadir}/icons/hicolor/512x512/apps/io.github.simpsoka.zigzag.png
+%license %{_licensedir}/zigzag/LICENSE
+%license %{_licensedir}/zigzag/NOTICE
+%license %{_licensedir}/zigzag/THIRD-PARTY-NOTICES.md
+%doc %{_docdir}/zigzag/README.txt
+
+%changelog
+* @DATE@ ZigZag <noreply@zigzag.diy> - @VERSION@-1
+- Fedora RPM built from the ZigZag source tree.
