@@ -23,8 +23,8 @@ trap 'rm -rf "$work"' EXIT
 stage="$work/stage"
 
 for binary in zigzag-studio zigzag zigzag-mcp; do
-    test -x "$bin_dir/$binary" || {
-        echo "Missing executable $bin_dir/$binary" >&2
+    test -f "$bin_dir/$binary" || {
+        echo "Missing binary $bin_dir/$binary" >&2
         exit 1
     }
     install -Dm755 "$bin_dir/$binary" "$stage/usr/bin/$binary"
@@ -35,7 +35,7 @@ cp "$source_dir/fonts/fonts.json" "$source_dir"/fonts/*.ttf "$stage/usr/share/zi
 
 app_id=io.github.simpsoka.zigzag
 date_iso=$(LC_ALL=C date -u +%F)
-date_rpm=$(LC_ALL=C date -u '+%a %b %d %Y')
+date_rpm=$(LC_ALL=C date -u '+%a %b %e %Y' | tr -s ' ')
 install -Dm644 "$packaging_dir/linux/$app_id.desktop" "$stage/usr/share/applications/$app_id.desktop"
 install -d "$stage/usr/share/metainfo"
 sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$date_iso/" \
