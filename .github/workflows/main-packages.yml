@@ -152,6 +152,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout release notes
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Download Linux tarball
         uses: actions/download-artifact@v8
         with:
@@ -163,11 +168,6 @@ jobs:
         with:
           name: ZigZag-${{ needs.build.outputs.version }}-x86_64-fedora
           path: dist
-
-      - name: Checkout release notes
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
 
       - name: Verify and publish
         env:
